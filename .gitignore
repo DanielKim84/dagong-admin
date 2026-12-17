@@ -1,0 +1,11 @@
+.gradle/
+.idea/
+*.iml
+**/.env
+**/.env.*
+!.env.example
+
+**/build/
+**/node_modules/
+frontend/dist/
+*.tsbuildinfo

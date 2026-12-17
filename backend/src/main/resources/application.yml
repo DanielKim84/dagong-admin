@@ -1,0 +1,22 @@
+server:
+  # 관리자 화면(Vite 개발 서버 5842)의 /api 요청을 받는 관리자 서버 포트입니다(frontend/vite.config.ts proxy).
+  port: ${SERVER_PORT:4842}
+
+spring:
+  application:
+    name: dagong-admin
+
+dagong:
+  auth:
+    # 관리자 토큰 서명을 확인하고(SecurityConfig), 그 토큰이 아직 로그인 중인지 묻는(AdminSessionFilter) 공통 인증 서버입니다.
+    issuer: ${AUTH_ISSUER:http://localhost:4840}
+    # 공통 인증 서버에 등록된 관리자 화면 client(dagong-auth application.yml의 admin-client-id와 같은 값).
+    client-id: ${AUTH_ADMIN_CLIENT_ID:dagong-admin-web}
+    # 로그인 확인 결과를 토큰별로 기억하는 시간입니다. 길수록 인증 서버에 덜 묻지만, 로그아웃·계정 막기 뒤 그만큼 늦게 막습니다.
+    session-check-cache: PT30S
+  services:
+    # 관리자 화면 위쪽 탭의 서비스 서버입니다. 화면 요청 /api/v1/matdagong/** 를 맛다공 서버 /api/v1/admin/** 로 전달합니다.
+    matdagong-url: ${MATDAGONG_API_URL:http://localhost:4845}
+
+management:
+  endpoints.web.exposure.include: health,info
