@@ -50,6 +50,25 @@ export function dayTimeLabel(iso: string, now = new Date()): string {
   return `${day} ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
+/**
+ * "오늘 가입", "가입 12일", "가입 3개월", "가입 2년"입니다(관리자 시안 사용자 관리 목록). 맛객 신고·사용자 관리가 같이 씁니다.
+ * 한 달은 30일, 한 해는 365일로 셉니다.
+ */
+export function joinedLabel(joinedAt: string, now = Date.now()): string {
+  const days = Math.floor((now - Date.parse(joinedAt)) / 86_400_000);
+  if (days < 1) return "오늘 가입";
+  if (days < 30) return `가입 ${NUMBER.format(days)}일`;
+  if (days < 365) return `가입 ${NUMBER.format(Math.floor(days / 30))}개월`;
+  return `가입 ${NUMBER.format(Math.floor(days / 365))}년`;
+}
+
+/** "12월 4일"처럼 달·날만 씁니다. 올해가 아니면 "2025년 12월 4일"입니다. */
+export function dateLabel(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  const day = `${date.getMonth() + 1}월 ${date.getDate()}일`;
+  return date.getFullYear() === now.getFullYear() ? day : `${date.getFullYear()}년 ${day}`;
+}
+
 function startOfDay(date: Date): number {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 }

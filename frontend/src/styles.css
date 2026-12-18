@@ -1527,3 +1527,21 @@ button.rep.pick {
   width: 120px;
   text-align: right;
 }
+
+/* 사용자 관리(UsersView): 시안처럼 찾기 칸을 칩 앞에 넓게 두고, 아래 버튼 줄은 "신고 보기"만 왼쪽에 둡니다. */
+.v-users-search .search {
+  width: 340px;
+}
+.acts .grow {
+  flex: 1;
+}
+.acts a.btn {
+  text-decoration: none;
+  color: inherit;
+}
+.opt .opt-note {
+  color: #9a9ea6;
+  font-weight: 500;
+  font-size: 12px;
+  margin-left: 6px;
+}

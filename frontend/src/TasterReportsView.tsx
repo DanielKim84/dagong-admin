@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "./api";
-import { NUMBER, dayTimeLabel } from "./format";
+import { NUMBER, dayTimeLabel, joinedLabel } from "./format";
 import type { Summary } from "./menus";
 import { useReportRules } from "./settings";
 import { BlockSheet, REASONS, useOriginalImage, type Photo } from "./photoParts";
@@ -381,7 +381,3 @@ function noticeText(reporters: number, isHidden: boolean, pending: ReportItem[],
 }
 
 /** "가입 12일"입니다. 가입한 날은 "오늘 가입"입니다. */
-function joinedLabel(joinedAt: string): string {
-  const days = Math.floor((Date.now() - Date.parse(joinedAt)) / 86_400_000);
-  return days < 1 ? "오늘 가입" : `가입 ${NUMBER.format(days)}일`;
-}

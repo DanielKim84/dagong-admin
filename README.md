@@ -4,7 +4,7 @@
 
 | 부분 | 주소 | 하는 일 |
 | --- | --- | --- |
-| 관리자 화면 (`frontend`, React + Vite) | http://localhost:5842 | 공통 로그인으로 들어와 사진·맛객 신고·이의 신청·태그 요청·가게 제보를 처리하고, 태그 관리·운영 설정을 고칩니다(사용자 현황·사용자 관리는 다음 단계, 포인트는 준비 중). |
+| 관리자 화면 (`frontend`, React + Vite) | http://localhost:5842 | 공통 로그인으로 들어와 사진·맛객 신고·이의 신청·태그 요청·가게 제보를 처리하고, 태그 관리·운영 설정을 고칩니다(사용자 현황·사용자 관리 포함, 포인트는 준비 중). |
 | 관리자 서버 (`backend`, Spring Boot) | http://localhost:4842 | 관리자 토큰인지 확인하고, 화면 요청을 각 서비스 서버의 관리자 API로 전달합니다. DB는 쓰지 않습니다. |
 
 ## 로그인과 권한
@@ -25,6 +25,10 @@
 
 - `/api/v1/me`, `/api/v1/services`: 관리자 이름(공통 로그인 서버에서 읽음)과 위쪽 서비스 탭.
 - `/api/v1/accounts/names?ids=`: "처리 끝" 목록에 보일 처리한 관리자 이름(공통 로그인 서버에 그대로 물음).
+- `/api/v1/accounts?ids=`, `/api/v1/accounts/search?email=`, `/api/v1/accounts/{id}/actions`, `PUT`·`DELETE /api/v1/accounts/{id}/admin`:
+  사용자 관리의 로그인 방법·이메일(가림)·막힌 범위, 이메일로 찾기, 관리자 권한 주기·빼기(공통 로그인 서버에 그대로 물음).
+- `POST /api/v1/users/{id}/block`·`/unblock`: 공통 로그인 서버에서 로그인을 먼저 막고(풀고), 이어서 맛다공 서버에서 그 맛객을
+  다른 사람에게 가립니다(`AdminUserController`). 두 번째가 실패하면 다시 누르면 됩니다.
 - `/api/v1/matdagong/**`: 맛다공 서버 `/api/v1/admin/**`로 그대로 전달합니다. 맛다공 서버도 관리자 토큰·ADMIN을 다시 확인하고,
   누가 언제 무엇을 처리했는지는 처리한 일과 함께 맛다공 DB에 남깁니다.
 

@@ -7,9 +7,11 @@ import { AppealsView } from "./AppealsView";
 import { PhotosView } from "./PhotosView";
 import { PlaceReportsView } from "./PlaceReportsView";
 import { SettingsView } from "./SettingsView";
+import { StatsView } from "./StatsView";
 import { TagAdminView } from "./TagAdminView";
 import { TagRequestsView } from "./TagRequestsView";
 import { TasterReportsView } from "./TasterReportsView";
+import { UsersView } from "./UsersView";
 
 type AdminService = { code: string; name: string; ready: boolean };
 type AdminProfile = { accountId: string; name: string | null };
@@ -125,10 +127,14 @@ export function App() {
             <TagAdminView />
           ) : menu === "settings" ? (
             <SettingsView />
+          ) : menu === "users" ? (
+            <UsersView myAccountId={profile?.accountId ?? null} />
+          ) : menu === "stats" ? (
+            <StatsView />
           ) : (
             <>
               <h1>{current.label}</h1>
-              <p className="sub">이 화면은 다음 단계에서 만들어요.</p>
+              <p className="sub">준비 중이에요.</p>
             </>
           )}
         </main>
