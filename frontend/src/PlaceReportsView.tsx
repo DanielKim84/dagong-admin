@@ -12,11 +12,23 @@ import { Loading, MoreBar, SearchBox, errorText, usePagedList, withoutRow } from
  */
 type Status = "RECEIVED" | "APPLIED" | "REJECTED";
 
-/** 제보 이유입니다. 맛다공 PlaceReportModels.PlaceReportReason과 같은 값이고, 이름은 앱 제보 화면 이름에 "틀림"을 붙였습니다. */
-type PlaceReportReason = "CLOSED" | "WRONG_NAME" | "WRONG_ADDRESS" | "WRONG_PHONE" | "WRONG_LOCATION" | "OTHER";
+/**
+ * 이 목록에 오는 제보 이유입니다. 맛다공 PlaceReportModels.PlaceReportReason과 같은 값이고, 이름은 앱 제보 화면 이름에 "틀림"을
+ * 붙였습니다. 메뉴·가격 제보(MENU_CHANGED·WRONG_PRICE)는 관리자를 거치지 않고 그 맛객에게 바로 알리므로 여기 오지 않습니다(2026-12-18).
+ * 이전(MOVED)은 "고친 내용 반영"에서 새 주소를 넣으면 위치도 다시 찾습니다.
+ */
+type PlaceReportReason =
+  | "CLOSED"
+  | "MOVED"
+  | "WRONG_NAME"
+  | "WRONG_ADDRESS"
+  | "WRONG_PHONE"
+  | "WRONG_LOCATION"
+  | "OTHER";
 
 const REASON_LABELS: Record<PlaceReportReason, string> = {
   CLOSED: "폐업",
+  MOVED: "이전",
   WRONG_NAME: "이름 틀림",
   WRONG_ADDRESS: "주소 틀림",
   WRONG_PHONE: "전화번호 틀림",
