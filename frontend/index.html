@@ -5,9 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <link rel="icon" href="/assets/brand/brand-symbol.png" />
+    <!--
+      글꼴 CSS는 버전을 고정한 jsDelivr 파일이고, integrity로 내용이 바뀌면 읽지 않습니다(관리자 권한 화면이라 외부 CSS가 바뀌어
+      화면을 가로채지 못하게). 버전을 올리면 새 파일의 SHA-384 값으로 함께 바꿉니다. 받지 못하면 sans-serif로 보입니다.
+    -->
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css"
+      integrity="sha384-y9k2lBaj/ETgBd4674Kql3098euvZU5fWlBcBBrlROBI6c2KDmjWhd508Rfsx9R/"
+      crossorigin="anonymous"
     />
     <title>다공 관리자</title>
   </head>

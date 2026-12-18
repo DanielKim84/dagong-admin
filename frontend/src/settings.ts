@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiRequest } from "./api";
-import { errorText } from "./reportParts";
+import { apiRequest, errorText } from "./api";
 
 /**
  * 맛다공 운영 설정입니다(맛다공 AdminSettingController). "운영 설정" 메뉴가 고치고, 맛객 신고·이의 신청 화면은 여기의 신고 기준을

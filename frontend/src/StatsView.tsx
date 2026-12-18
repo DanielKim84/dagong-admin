@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest } from "./api";
+import { apiRequest, errorText } from "./api";
 import { NUMBER, dateLabel } from "./format";
-import { Loading, errorText } from "./reportParts";
-import { DEVICE_LABELS, type DeviceKind } from "./UsersView";
+import { Loading } from "./listParts";
+import { DEVICE_LABELS, type DeviceKind } from "./userLabels";
 
 /**
  * "사용자 현황" 메뉴입니다(관리자 시안 2026-12-16). 맛다공 서버(AdminUserController /user-stats)가 센 숫자를 1분마다 다시 읽습니다.
@@ -24,13 +24,17 @@ type UserStats = {
 
 const REFRESH_MS = 60_000;
 
-/** 막대 색은 시안과 같습니다(첫 줄은 기본 코랄). */
-const DEVICE_COLORS: Record<DeviceKind, string | undefined> = { ANDROID: undefined, IOS: "#20252B", PC: "#B5B8BE" };
+/** 막대 색은 시안과 같습니다(첫 줄은 기본 코랄 .dev i). 색 값은 styles.css :root 변수입니다. */
+const DEVICE_COLORS: Record<DeviceKind, string | undefined> = {
+  ANDROID: undefined,
+  IOS: "var(--ink)",
+  PC: "var(--gray-300)",
+};
 const INACTIVITY_ROWS: readonly { key: Inactivity; label: string; color?: string }[] = [
   { key: "WITHIN_7", label: "7일 안" },
-  { key: "WITHIN_30", label: "8~30일", color: "#F8B5C3" },
-  { key: "WITHIN_90", label: "31~90일", color: "#B5B8BE" },
-  { key: "OVER_90", label: "90일 넘음", color: "#20252B" },
+  { key: "WITHIN_30", label: "8~30일", color: "var(--coral-pale)" },
+  { key: "WITHIN_90", label: "31~90일", color: "var(--gray-300)" },
+  { key: "OVER_90", label: "90일 넘음", color: "var(--ink)" },
 ];
 
 export function StatsView() {

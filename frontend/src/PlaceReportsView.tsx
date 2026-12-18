@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest } from "./api";
-import { NUMBER, dayTimeLabel, daysAgo, timeAgo } from "./format";
+import { apiRequest, errorText } from "./api";
+import { NUMBER, dayTimeLabel, daysAgo } from "./format";
+import { PLACE_ADDRESS_MAX, PLACE_NAME_MAX, PLACE_PHONE_MAX } from "./limits";
+import { Loading, MoreBar, SearchBox, statusParams, usePagedList, withoutRow, type ListPage } from "./listParts";
 import type { Summary } from "./menus";
-import { Loading, MoreBar, SearchBox, errorText, usePagedList, withoutRow } from "./reportParts";
+import { ReceivedMemo, reasonSummary } from "./reportParts";
 
 /**
  * "가게 제보" 메뉴입니다(관리자 시안 2026-12-16). 맛집 상세 "정보 제보"로 들어온 수정 요청을 가게마다 한 줄로 묶고, 오른쪽에서
@@ -36,19 +38,14 @@ const REASON_LABELS: Record<PlaceReportReason, string> = {
   OTHER: "기타",
 };
 
-type ReasonCount = { reason: PlaceReportReason; count: number };
-
 type ReportedPlace = {
   placeId: string;
   name: string;
-  category: string;
-  address: string;
   photoUrl: string | null;
   closed: boolean;
   reporters: number;
-  reasons: ReasonCount[];
+  reasons: { reason: PlaceReportReason; count: number }[];
   requestedAt: string;
-  result: "APPLIED" | "REJECTED" | null;
   handledBy: string | null;
   handledAt: string | null;
 };
@@ -58,7 +55,6 @@ type PlaceReportDetail = {
   name: string;
   category: string;
   address: string;
-  roadAddress: string | null;
   lotAddress: string | null;
   phone: string | null;
   kakaoUrl: string | null;
@@ -85,7 +81,12 @@ const CHIPS: readonly { value: Status; label: string }[] = [
 export function PlaceReportsView({ onCountsChanged }: { onCountsChanged: () => Promise<Summary | null> }) {
   const [status, setStatus] = useState<Status>("RECEIVED");
   const [query, setQuery] = useState("");
-  const list = usePagedList<ReportedPlace, Status>(API, status, "RECEIVED", query, (row) => row.handledBy);
+  const list = usePagedList<ReportedPlace, ListPage<ReportedPlace, Status>>(
+    API,
+    statusParams(status, "RECEIVED", query),
+    (row) => row.handledBy,
+  );
+  const counts = list.lastPage?.counts;
   const { page, setPage, load } = list;
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -125,7 +126,7 @@ export function PlaceReportsView({ onCountsChanged }: { onCountsChanged: () => P
             type="button"
             onClick={() => changeStatus(chip.value)}
           >
-            {chip.label} {list.counts ? NUMBER.format(list.counts[chip.value]) : ""}
+            {chip.label} {counts ? NUMBER.format(counts[chip.value]) : ""}
           </button>
         ))}
         <span className="sp"></span>
@@ -155,22 +156,12 @@ export function PlaceReportsView({ onCountsChanged }: { onCountsChanged: () => P
                     <div className="rtext">
                       <div className="nm">{row.name}</div>
                       <div className="rs">
-                        제보 {NUMBER.format(row.reporters)}명 · {reasonSummary(row.reasons)}
+                        제보 {NUMBER.format(row.reporters)}명 · {reasonSummary(row.reasons, REASON_LABELS)}
                       </div>
                     </div>
                     <span className="st req">{daysAgo(row.requestedAt)}</span>
                   </button>
                 ))}
-                {page.hasMore && (
-                  <button
-                    className="btn"
-                    type="button"
-                    disabled={list.isLoading}
-                    onClick={() => void load(page.lastPosition)}
-                  >
-                    더 보기
-                  </button>
-                )}
               </div>
               {selected && <PlaceDetail key={selected.placeId} placeId={selected.placeId} onDecided={onDecided} />}
             </div>
@@ -193,10 +184,10 @@ export function PlaceReportsView({ onCountsChanged }: { onCountsChanged: () => P
               }
             />
           ))}
-      {status !== "RECEIVED" && page && (
+      {page && (
         <MoreBar
           page={page}
-          shown={page.items.length}
+          unit={status === "RECEIVED" ? "곳" : "건"}
           total={page.counts[status]}
           isLoading={list.isLoading}
           onMore={() => void load(page.lastPosition)}
@@ -280,12 +271,11 @@ function PlaceDetail({
         {detail.reports.map((report) => (
           <div className="rep" key={report.reportId}>
             <span className="why">{REASON_LABELS[report.reason]}</span>
-            <div className="memo">
-              {report.memo?.trim() || "설명 없음"}
-              <small>
-                {report.reporterName ?? "알 수 없는 사용자"} · {timeAgo(report.reportedAt)}
-              </small>
-            </div>
+            <ReceivedMemo
+              memo={report.memo}
+              source={report.reporterName ?? "알 수 없는 사용자"}
+              receivedAt={report.reportedAt}
+            />
           </div>
         ))}
         <div className="sec">가게 정보 고치기</div>
@@ -293,12 +283,14 @@ function PlaceDetail({
           <FieldInput
             label="가게 이름"
             value={form.name}
+            maxLength={PLACE_NAME_MAX}
             current={changed.name ? detail.name : null}
             onChange={(name) => setForm((previous) => ({ ...previous, name }))}
           />
           <FieldInput
             label="주소"
             value={form.address}
+            maxLength={PLACE_ADDRESS_MAX}
             current={changed.address ? detail.address : null}
             hint="주소를 고치면 그 주소로 위치도 옮겨요"
             onChange={(address) => setForm((previous) => ({ ...previous, address }))}
@@ -306,6 +298,7 @@ function PlaceDetail({
           <FieldInput
             label="전화번호"
             value={form.phone}
+            maxLength={PLACE_PHONE_MAX}
             current={changed.phone ? detail.phone || "없음" : null}
             onChange={(phone) => setForm((previous) => ({ ...previous, phone }))}
           />
@@ -325,7 +318,7 @@ function PlaceDetail({
         >
           폐업으로 표시
         </button>
-        <span style={{ flex: 1 }} />
+        <span className="grow"></span>
         <button className="btn" type="button" disabled={isSaving} onClick={() => void decide("REJECT")}>
           반영 안 함
         </button>
@@ -346,12 +339,14 @@ function PlaceDetail({
 function FieldInput({
   label,
   value,
+  maxLength,
   current,
   hint,
   onChange,
 }: {
   label: string;
   value: string;
+  maxLength: number;
   current: string | null;
   hint?: string;
   onChange: (value: string) => void;
@@ -359,7 +354,7 @@ function FieldInput({
   return (
     <label className={current !== null ? "chg" : undefined}>
       {label}
-      <input className="in2" value={value} onChange={(event) => onChange(event.target.value)} />
+      <input className="in2" value={value} maxLength={maxLength} onChange={(event) => onChange(event.target.value)} />
       {current !== null && (
         <small>
           지금: {current}
@@ -407,7 +402,7 @@ function HandledTable({
               {row.name}
             </span>
             <span className="c-rs">
-              제보 {NUMBER.format(row.reporters)}명 · {reasonSummary(row.reasons)}
+              제보 {NUMBER.format(row.reporters)}명 · {reasonSummary(row.reasons, REASON_LABELS)}
             </span>
             <span className="c-res">
               {row.closed ? (
@@ -448,15 +443,6 @@ function PlacePhoto({
       style={{ backgroundImage: `url(${url ?? "/assets/brand/brand-symbol.png"})` }}
     />
   );
-}
-
-/** "전화번호 틀림 2, 기타 1"입니다. 한 건뿐인 이유는 수를 빼고 이름만 씁니다(시안 "폐업"). */
-function reasonSummary(reasons: ReasonCount[]): string {
-  return reasons
-    .map((item) =>
-      item.count > 1 ? `${REASON_LABELS[item.reason]} ${NUMBER.format(item.count)}` : REASON_LABELS[item.reason],
-    )
-    .join(", ");
 }
 
 /** 카카오 분류 "음식점 > 일식 > 라멘"의 마지막 칸입니다(앱 utils/format.ts shortCategory와 같은 생각). */

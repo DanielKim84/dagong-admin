@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest } from "./api";
+import { apiRequest, errorText } from "./api";
 import { NUMBER, dayTimeLabel } from "./format";
-import { Loading, errorText } from "./reportParts";
+import { POLICY_SUMMARY_MAX, POLICY_TITLE_MAX } from "./limits";
+import { Loading } from "./listParts";
 import {
   SETTINGS_API,
   forgetSettings,
@@ -194,6 +195,8 @@ function PlanRow({ plan, onSaved }: { plan: SubscriptionPlan; onSaved: () => Pro
       await onSaved();
     } catch (failure) {
       setError(errorText(failure, "구독 상품을 저장하지 못했어요."));
+    } finally {
+      // 저장한 뒤 다시 읽어도 같은 key의 줄이라 이 상태가 남으므로, 성공해도 "저장하는 중…"을 풉니다.
       setIsSaving(false);
     }
   };
@@ -324,7 +327,7 @@ function PolicyEditor() {
                   <input
                     className="in2"
                     value={form.title}
-                    maxLength={40}
+                    maxLength={POLICY_TITLE_MAX}
                     onChange={(event) => setForm({ ...form, title: event.target.value })}
                   />
                 </label>
@@ -344,7 +347,7 @@ function PolicyEditor() {
                 <input
                   className="in2"
                   value={form.summary}
-                  maxLength={200}
+                  maxLength={POLICY_SUMMARY_MAX}
                   onChange={(event) => setForm({ ...form, summary: event.target.value })}
                 />
               </label>

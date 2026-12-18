@@ -1,7 +1,9 @@
 package com.dagong.admin.web;
 
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -33,9 +35,16 @@ public class ServiceRelay {
     }
 
     @ExceptionHandler(UnreachableServiceException.class)
-    ProblemDetail unreachable(UnreachableServiceException exception) {
-        // 화면에는 한 줄 안내만 보이므로, 왜 닿지 못했는지(연결 거부·시간 초과 등)는 서버 기록에 남깁니다.
-        log.warn("서비스 서버에 닿지 못함: {}", exception.getCause().toString());
+    ProblemDetail unreachable(UnreachableServiceException exception, HttpServletRequest request) {
+        // 화면에는 한 줄 안내만 보이므로, 왜 닿지 못했는지(연결 거부·시간 초과 등)는 서버 기록에 남깁니다. 원인 예외 문구에는
+        // 질의까지 붙은 요청 주소(이메일 찾기 글자 등)가 들어가므로, 예외 종류와 질의를 뺀 관리자 서버 경로만 남깁니다.
+        Throwable cause = exception.getCause();
+        log.warn(
+                "서비스 서버에 닿지 못함: {} {} ({} / {})",
+                request.getMethod(),
+                request.getRequestURI(),
+                cause.getClass().getSimpleName(),
+                NestedExceptionUtils.getMostSpecificCause(cause).getClass().getSimpleName());
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY, "서비스 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
     }
 

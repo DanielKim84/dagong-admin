@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { apiImageUrl, apiRequest } from "./api";
+import { apiImageUrl, apiRequest, errorText } from "./api";
 import { NUMBER, timeAgoAt } from "./format";
+import { PHOTO_BLOCK_MEMO_MAX } from "./limits";
 
 /**
  * 사진 가리기에 쓰는 자료형과 부품입니다. "사진" 메뉴(PhotosView)와 "맛객 신고" 메뉴(TasterReportsView, 이 맛객의 사진)가 함께
@@ -30,10 +31,17 @@ export const KIND_LABELS: Record<PhotoKind, string> = {
   COVER: "배경",
 };
 
+/** 사진 종류의 전체 이름입니다. 사용자 관리 처리 내역("프로필 사진 1장 가림")과 카드 둘째 줄이 씁니다. */
+export const PHOTO_NAMES: Record<PhotoKind, string> = {
+  RECORD: KIND_LABELS.RECORD,
+  MENU: KIND_LABELS.MENU,
+  AVATAR: "프로필 사진",
+  COVER: "배경 사진",
+};
+
 /** 카드 둘째 줄의 "어디 사진인지"입니다. 프로필·배경 사진은 가게가 없어 종류를 씁니다. */
 export function photoPlace(photo: Photo): string {
-  if (photo.kind === "AVATAR") return "프로필 사진";
-  if (photo.kind === "COVER") return "배경 사진";
+  if (photo.kind === "AVATAR" || photo.kind === "COVER") return PHOTO_NAMES[photo.kind];
   return photo.placeName ?? "";
 }
 
@@ -97,7 +105,7 @@ export function BlockSheet({
       );
       onBlocked();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "사진을 가리지 못했어요.");
+      setError(errorText(failure, "사진을 가리지 못했어요."));
       setIsSaving(false);
     }
   };
@@ -132,7 +140,7 @@ export function BlockSheet({
           ))}
           <textarea
             value={memo}
-            maxLength={300}
+            maxLength={PHOTO_BLOCK_MEMO_MAX}
             placeholder={reason === "OTHER" ? "가리는 이유를 적어 주세요" : "메모 (관리자만 봐요)"}
             onChange={(event) => setMemo(event.target.value)}
           />

@@ -1,14 +1,16 @@
 import { useEffect, useState } from "react";
-import { apiRequest } from "./api";
+import { apiRequest, errorText } from "./api";
 import { NUMBER, dayTimeLabel, daysAgo } from "./format";
+import { TAG_REJECT_NOTE_MAX } from "./limits";
+import { Loading, MoreBar, SearchBox, statusParams, usePagedList, withoutRow, type ListPage } from "./listParts";
 import type { Summary } from "./menus";
-import { Loading, MoreBar, SearchBox, errorText, usePagedList, withoutRow } from "./reportParts";
 import { GroupSelect, groupLabel, type TagGroup } from "./tagParts";
 
 /**
  * "태그 요청" 메뉴입니다(관리자 시안 2026-12-16). 같은 이름의 요청은 한 줄로 묶습니다. 분류는 신청한 대로 골라져 있고, 바꾼 뒤
  * 승인하면 바꾼 분류로 들어갑니다. 매장 이용 정보 제안은 늘 매장 이용 태그로 들어가 분류를 바꾸지 않고(쓰는 곳·하나만 고르기
- * 짝은 "태그 관리"에서 정함, 맛다공 TagRequestModeration), 승인·거절 모두 신청한 사람에게 앱 알림이 갑니다.
+ * 짝은 "태그 관리"에서 정함, 맛다공 TagRequestModeration), 승인·거절 모두 신청한 사람에게 앱 알림이 갑니다. 이미 사전에 있는
+ * 이름(exists)은 승인해도 사전은 그대로라 줄에 "이미 있는 태그"를 붙여 알립니다.
  */
 type Status = "PENDING" | "APPROVED" | "REJECTED";
 
@@ -21,16 +23,14 @@ type TagRequestRow = {
   requesters: number;
   reasons: string[];
   requestedAt: string;
+  /** 같은 이름의 태그가 이미 사전에 있습니다(승인하면 신청한 사람에게 알림만 가고 사전은 그대로). */
   exists: boolean;
-  status: Status;
   reviewNote: string | null;
   reviewerId: string | null;
   reviewedAt: string | null;
 };
 
 const API = "/api/v1/matdagong/tag-requests";
-/** 거절 사유 한도입니다. 맛다공 AdminTagController.TagRequestDecision과 같습니다. */
-const NOTE_MAX = 300;
 
 const CHIPS: readonly { value: Status; label: string }[] = [
   { value: "PENDING", label: "기다리는 요청" },
@@ -41,7 +41,12 @@ const CHIPS: readonly { value: Status; label: string }[] = [
 export function TagRequestsView({ onCountsChanged }: { onCountsChanged: () => Promise<Summary | null> }) {
   const [status, setStatus] = useState<Status>("PENDING");
   const [query, setQuery] = useState("");
-  const list = usePagedList<TagRequestRow, Status>(API, status, "PENDING", query, (row) => row.reviewerId);
+  const list = usePagedList<TagRequestRow, ListPage<TagRequestRow, Status>>(
+    API,
+    statusParams(status, "PENDING", query),
+    (row) => row.reviewerId,
+  );
+  const counts = list.lastPage?.counts;
   const { page, setPage, load } = list;
   const [rejecting, setRejecting] = useState<TagRequestRow | null>(null);
 
@@ -78,7 +83,7 @@ export function TagRequestsView({ onCountsChanged }: { onCountsChanged: () => Pr
             type="button"
             onClick={() => changeStatus(chip.value)}
           >
-            {chip.label} {list.counts ? NUMBER.format(list.counts[chip.value]) : ""}
+            {chip.label} {counts ? NUMBER.format(counts[chip.value]) : ""}
           </button>
         ))}
         <span className="sp"></span>
@@ -100,7 +105,7 @@ export function TagRequestsView({ onCountsChanged }: { onCountsChanged: () => Pr
                 : "처리한 요청이 없어요."}
           </p>
         ) : status === "PENDING" ? (
-          <div className="tbl" style={{ overflow: "visible" }}>
+          <div className="tbl open">
             {rows.map((row) => (
               <RequestRow
                 key={row.groupId}
@@ -113,10 +118,10 @@ export function TagRequestsView({ onCountsChanged }: { onCountsChanged: () => Pr
         ) : (
           <HandledTable rows={rows} adminNames={list.adminNames} />
         ))}
-      {page && rows.length > 0 && (status !== "PENDING" || page.hasMore) && (
+      {page && (
         <MoreBar
           page={page}
-          shown={rows.length}
+          unit="건"
           total={page.counts[status]}
           isLoading={list.isLoading}
           onMore={() => void load(page.lastPosition)}
@@ -170,6 +175,8 @@ function RequestRow({
       <span className="tn" title={row.tagName}>
         {row.tagName}
       </span>
+      {/* 칸 폭을 줄마다 맞추려고 이미 있는 태그가 아니어도 빈 칸을 둡니다. */}
+      <span className="tk">{row.exists && "이미 있는 태그"}</span>
       <GroupSelect
         value={group}
         marked={isVisit ? undefined : row.tagGroup}
@@ -226,7 +233,7 @@ function RejectSheet({ row, onClose, onDone }: { row: TagRequestRow; onClose: ()
           </div>
           <textarea
             value={note}
-            maxLength={NOTE_MAX}
+            maxLength={TAG_REJECT_NOTE_MAX}
             placeholder="거절하는 이유를 적어 주세요(적지 않아도 돼요)"
             onChange={(event) => setNote(event.target.value)}
           />

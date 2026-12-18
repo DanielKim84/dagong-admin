@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest } from "./api";
+import { apiRequest, errorText, fetchAdminNames } from "./api";
+import { ConfirmSheet } from "./ConfirmSheet";
 import { NUMBER, dateLabel, dayLabel, dayTimeLabel, daysAgo, joinedLabel } from "./format";
-import { KIND_LABELS, REASONS, type BlockReason, type PhotoKind } from "./photoParts";
-import { Avatar, Loading, SearchBox, errorText, type ListPage } from "./reportParts";
+import { BLOCK_REASON_MAX } from "./limits";
+import { Loading, MoreBar, SearchBox, type ListPage } from "./listParts";
+import { PHOTO_NAMES, REASONS, type BlockReason, type PhotoKind } from "./photoParts";
+import { Avatar } from "./reportParts";
+import { DEVICE_LABELS, loginProvidersLabel, type DeviceKind } from "./userLabels";
 
 /**
  * "사용자 관리" 메뉴입니다(관리자 시안 2026-12-16). 맛객 목록·상세는 맛다공 서버(AdminUserController)에서, 로그인 방법·이메일·막힌
- * 범위·관리자 여부는 공통 로그인 서버(관리자 서버 /api/v1/accounts → dagong-auth AdminAccountController)에서 받아 합칩니다.
+ * 범위·막은 이유·마지막 로그인·관리자 여부는 공통 로그인 서버(관리자 서버 /api/v1/accounts → dagong-auth
+ * AdminAccountController)에서 받아 합칩니다.
  * 계정 막기·풀기는 관리자 서버가 두 서버에 차례로 맡깁니다(/api/v1/users/{id}/block).
  */
 type UserFilter = "ALL" | "HIDDEN" | "BLOCKED";
@@ -49,7 +54,7 @@ type UserDetail = {
 
 type BlockScope = "MATDAGONG" | "ALL";
 
-/** 공통 로그인 서버의 계정 정보입니다(dagong-auth AdminAccountService.AccountInfo). */
+/** 공통 로그인 서버의 계정 정보입니다(dagong-auth AdminAccountService.AccountInfo). blockReason은 막혀 있을 때만 옵니다. */
 type AccountInfo = {
   accountId: string;
   loginProviders: string[];
@@ -61,30 +66,20 @@ type AccountInfo = {
   isAdmin: boolean;
 };
 
-/** 공통 로그인 서버의 계정 조치 이력입니다. 막기·풀기는 맛다공 처리 내역에도 있어 관리자 권한만 합칩니다. */
+/**
+ * 공통 로그인 서버의 계정 조치 이력입니다(dagong-auth AdminAccountService.AccountAction). 막기·풀기는 맛다공 처리 내역에 범위·이유와
+ * 함께 이미 있어 관리자 권한 주기·빼기만 합칩니다. 그래서 막기에만 쓰는 svcCd·reason 칸은 읽지 않습니다.
+ */
 type AccountAction = {
   actionCd: string;
-  svcCd: string | null;
-  reason: string | null;
   adminId: string;
   actionAt: string;
 };
-
-export type DeviceKind = "ANDROID" | "IOS" | "PC";
-
-/** 기기 이름입니다(관리자 시안). 사용자 현황(StatsView)도 씁니다. 맛다공 UserActivityRecorder.DeviceKind와 같은 값입니다. */
-export const DEVICE_LABELS: Record<DeviceKind, string> = { ANDROID: "안드로이드", IOS: "아이폰", PC: "PC 웹" };
 
 const API = "/api/v1/matdagong/users";
 const FILTER_LABELS: Record<UserFilter, string> = { ALL: "전체", HIDDEN: "가려진 맛객", BLOCKED: "막은 계정" };
 const SCOPE_LABELS: Record<BlockScope, string> = { MATDAGONG: "맛다공만", ALL: "다공 전체" };
 const APPEAL_LABELS = { PENDING: "확인 중", REJECTED: "받아들이지 않음", ACCEPTED: "받아들임" } as const;
-const PHOTO_NAMES: Record<PhotoKind, string> = {
-  RECORD: KIND_LABELS.RECORD,
-  MENU: KIND_LABELS.MENU,
-  AVATAR: "프로필 사진",
-  COVER: "배경 사진",
-};
 
 export function UsersView({ myAccountId }: { myAccountId: string | null }) {
   const [filter, setFilter] = useState<UserFilter>("ALL");
@@ -198,11 +193,6 @@ export function UsersView({ myAccountId }: { myAccountId: string | null }) {
                   <StatusPill row={row} />
                 </button>
               ))}
-              {page.hasMore && (
-                <button className="btn" type="button" disabled={isLoading} onClick={() => void load(page.lastPosition)}>
-                  더 보기
-                </button>
-              )}
             </div>
             {selected && (
               <UserDetailPanel
@@ -214,6 +204,15 @@ export function UsersView({ myAccountId }: { myAccountId: string | null }) {
             )}
           </div>
         ))}
+      {page && (
+        <MoreBar
+          page={page}
+          unit="명"
+          total={page.counts[filter]}
+          isLoading={isLoading}
+          onMore={() => void load(page.lastPosition)}
+        />
+      )}
     </>
   );
 }
@@ -265,10 +264,7 @@ function UserDetailPanel({
       setDetail(user);
       setAccount(accounts[0] ?? null);
       setHistory(merged);
-      const adminIds = [...new Set(merged.flatMap((item) => item.adminId ?? []))];
-      if (adminIds.length > 0) {
-        setAdminNames(await apiRequest<Record<string, string>>(`/api/v1/accounts/names?ids=${adminIds.join(",")}`));
-      }
+      setAdminNames(await fetchAdminNames(merged.flatMap((item) => item.adminId ?? [])));
     } catch (failure) {
       setError(errorText(failure, "사용자 정보를 불러오지 못했어요."));
     }
@@ -286,10 +282,7 @@ function UserDetailPanel({
   const isBlocked = account?.blockScope != null || detail.blockedAt !== null;
   // 공통 계정이 없는 맛객(개발 DB에 직접 넣은 시험 맛객)은 막기·권한 버튼을 숨깁니다. 실제 가입자는 늘 공통 계정이 있습니다.
   const canManage = account !== null && !isMe;
-  const info = [
-    account?.loginProviders.map((provider) => provider.toLowerCase()).join(" · ") || null,
-    account?.maskedEmail,
-  ]
+  const info = [account ? loginProvidersLabel(account.loginProviders) : null, account?.maskedEmail]
     .filter(Boolean)
     .join(" · ");
   const onDone = () => {
@@ -342,6 +335,10 @@ function UserDetailPanel({
             </b>
           </div>
           <div>
+            <span>마지막 로그인</span>
+            <b>{account?.lastLoginAt ? dayTimeLabel(account.lastLoginAt) : "기록 없음"}</b>
+          </div>
+          <div>
             <span>이의 신청</span>
             <b>
               {detail.appeals === 0
@@ -354,9 +351,12 @@ function UserDetailPanel({
             {!account ? (
               <b>공통 계정 없음</b>
             ) : account.blockScope ? (
-              <b className="red">
-                {SCOPE_LABELS[account.blockScope]} 막음{account.blockedAt && ` · ${dateLabel(account.blockedAt)}부터`}
-              </b>
+              <>
+                <b className="red">
+                  {SCOPE_LABELS[account.blockScope]} 막음{account.blockedAt && ` · ${dateLabel(account.blockedAt)}부터`}
+                </b>
+                {account.blockReason && <small title={account.blockReason}>막은 이유 · {account.blockReason}</small>}
+              </>
             ) : (
               <b>{account.isAdmin ? "정상 · 관리자" : "정상"}</b>
             )}
@@ -494,7 +494,7 @@ function BlockSheet({ detail, onClose, onDone }: { detail: UserDetail; onClose: 
           ))}
           <textarea
             value={reason}
-            maxLength={500}
+            maxLength={BLOCK_REASON_MAX}
             placeholder="막는 이유를 적어 주세요"
             onChange={(event) => setReason(event.target.value)}
           />
@@ -511,56 +511,6 @@ function BlockSheet({ detail, onClose, onDone }: { detail: UserDetail; onClose: 
               onClick={() => void submit()}
             >
               계정 막기
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ConfirmSheet({
-  title,
-  text,
-  action,
-  request,
-  onClose,
-  onDone,
-}: {
-  title: string;
-  text: string;
-  action: string;
-  request: () => Promise<unknown>;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const [isSaving, setIsSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async () => {
-    setIsSaving(true);
-    setError(null);
-    try {
-      await request();
-      onDone();
-    } catch (failure) {
-      setError(errorText(failure, "처리하지 못했어요."));
-      setIsSaving(false);
-    }
-  };
-  return (
-    <div className="sheet">
-      <div className="dim" onClick={onClose} />
-      <div className="modal reply">
-        <div className="body">
-          <h2>{title}</h2>
-          <p className="mi">{text}</p>
-          {error && <p className="a-error">{error}</p>}
-          <div className="acts">
-            <button className="btn" type="button" onClick={onClose}>
-              취소
-            </button>
-            <button className="btn pri" type="button" disabled={isSaving} onClick={() => void submit()}>
-              {action}
             </button>
           </div>
         </div>

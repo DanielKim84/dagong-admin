@@ -71,3 +71,18 @@ async function authorizedFetch(path: string, init: RequestInit, fallback: string
   }
   return response;
 }
+
+/** 실패 원인에서 화면에 보일 한국어 문구를 꺼냅니다. ApiError는 서버 문구, 그 밖의 오류는 fallback입니다. */
+export function errorText(failure: unknown, fallback: string): string {
+  return failure instanceof Error ? failure.message : fallback;
+}
+
+/**
+ * 처리한 관리자 이름입니다(계정 UUID → 공통 계정 이름). 서비스 DB는 UUID만 남기므로 "처리 끝" 목록·처리 내역이 여기서 묻습니다
+ * (관리자 서버 → dagong-auth). 같은 ID는 한 번만 묻고, 물을 것이 없으면 부르지 않습니다.
+ */
+export async function fetchAdminNames(ids: readonly string[]): Promise<Record<string, string>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return {};
+  return apiRequest<Record<string, string>>(`/api/v1/accounts/names?ids=${unique.join(",")}`);
+}

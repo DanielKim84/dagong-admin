@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
-import { apiRequest } from "./api";
+import { useEffect, useState } from "react";
+import { apiRequest, errorText } from "./api";
 import { NUMBER, subjectParticle, timeAgo, timeAgoAt } from "./format";
+import { Loading, MoreBar, usePagedList, type Page } from "./listParts";
 import type { Summary } from "./menus";
 import { BlockSheet, KIND_LABELS, PHOTOS_API, REASONS, photoPlace, useOriginalImage, type Photo } from "./photoParts";
 
@@ -11,48 +12,25 @@ import { BlockSheet, KIND_LABELS, PHOTOS_API, REASONS, photoPlace, useOriginalIm
  */
 type PhotoStatus = "NEW" | "BLOCKED";
 
-type PhotoPage = {
-  items: Photo[];
-  lastPosition: string | null;
-  hasMore: boolean;
-  newCount: number;
-  blockedCount: number;
-  /** 한 번에 불러오는 수입니다(서버가 정함). */
-  pageSize: number;
-};
+/** 사진 목록 한 묶음입니다. 칩 수는 다른 목록의 counts 대신 newCount·blockedCount로 옵니다(맛다공 AdminPhotoController). */
+type PhotoPage = Page<Photo> & { newCount: number; blockedCount: number };
 
 export function PhotosView({ onCountsChanged }: { onCountsChanged: () => Promise<Summary | null> }) {
   const [status, setStatus] = useState<PhotoStatus>("NEW");
-  const [page, setPage] = useState<PhotoPage | null>(null);
-  const [adminNames, setAdminNames] = useState<Record<string, string>>({});
-  const [isLoading, setIsLoading] = useState(false);
+  const list = usePagedList<Photo, PhotoPage>(PHOTOS_API, { status }, (photo) => photo.block?.adminId ?? null);
+  const { page, setPage, load } = list;
   const [error, setError] = useState<string | null>(null);
   const [blocking, setBlocking] = useState<Photo | null>(null);
 
-  /** cursor가 없으면 처음부터 다시 읽고, 있으면 그 뒤 묶음을 지금 목록 아래에 붙입니다. */
-  const load = useCallback(async (nextStatus: PhotoStatus, cursor: string | null) => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const query = new URLSearchParams({ status: nextStatus });
-      if (cursor) query.set("cursor", cursor);
-      const next = await apiRequest<PhotoPage>(`${PHOTOS_API}?${query}`, {}, "사진을 불러오지 못했어요.");
-      setPage((previous) => (cursor && previous ? { ...next, items: [...previous.items, ...next.items] } : next));
-      const adminIds = [...new Set(next.items.flatMap((photo) => (photo.block ? [photo.block.adminId] : [])))];
-      if (adminIds.length > 0) {
-        const names = await apiRequest<Record<string, string>>(`/api/v1/accounts/names?ids=${adminIds.join(",")}`);
-        setAdminNames((previous) => ({ ...previous, ...names }));
-      }
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "사진을 불러오지 못했어요.");
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void load(status, null);
-  }, [load, status]);
+    void load(null);
+  }, [load]);
+
+  const changeStatus = (next: PhotoStatus) => {
+    if (next === status) return;
+    setPage(null);
+    setStatus(next);
+  };
 
   /**
    * 목록에서 사진 한 장을 빼고 위쪽 칩 수를 맞춥니다. 가린 사진 수는 바로 더하고 빼고, 새 사진 수는 왼쪽 메뉴 수를 다시 읽어
@@ -78,29 +56,32 @@ export function PhotosView({ onCountsChanged }: { onCountsChanged: () => Promise
 
   const markSeen = async () => {
     if (!page?.lastPosition) return;
+    setError(null);
     try {
       await apiRequest(`${PHOTOS_API}/seen`, {
         method: "POST",
         body: JSON.stringify({ position: page.lastPosition }),
       });
       void onCountsChanged();
-      await load("NEW", null);
+      await load(null);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "표시하지 못했어요.");
+      setError(errorText(failure, "표시하지 못했어요."));
     }
   };
 
   const unblock = async (photo: Photo) => {
+    setError(null);
     try {
       await apiRequest(`${PHOTOS_API}/${photo.kind}/${photo.id}/block`, { method: "DELETE" }, "되돌리지 못했어요.");
       removeFromList(photo, -1);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "되돌리지 못했어요.");
+      setError(errorText(failure, "되돌리지 못했어요."));
     }
   };
 
   const items = page?.items ?? [];
-  const total = status === "NEW" ? page?.newCount : page?.blockedCount;
+  const counts = list.lastPage;
+  const shownError = error ?? list.error;
   return (
     <>
       <h1>사진</h1>
@@ -109,15 +90,15 @@ export function PhotosView({ onCountsChanged }: { onCountsChanged: () => Promise
         사진에서 빠져요.
       </p>
       <div className="bar">
-        <button className={`chip${status === "NEW" ? " on" : ""}`} type="button" onClick={() => setStatus("NEW")}>
-          새 사진 {page ? NUMBER.format(page.newCount) : ""}
+        <button className={`chip${status === "NEW" ? " on" : ""}`} type="button" onClick={() => changeStatus("NEW")}>
+          새 사진 {counts ? NUMBER.format(counts.newCount) : ""}
         </button>
         <button
           className={`chip${status === "BLOCKED" ? " on" : ""}`}
           type="button"
-          onClick={() => setStatus("BLOCKED")}
+          onClick={() => changeStatus("BLOCKED")}
         >
-          가린 사진 {page ? NUMBER.format(page.blockedCount) : ""}
+          가린 사진 {counts ? NUMBER.format(counts.blockedCount) : ""}
         </button>
         <span className="sp"></span>
         <span className="sort">{status === "NEW" ? "오래된 순 ↓" : "최근 가린 순 ↓"}</span>
@@ -127,8 +108,9 @@ export function PhotosView({ onCountsChanged }: { onCountsChanged: () => Promise
           </button>
         )}
       </div>
-      {error && <p className="a-error">{error}</p>}
-      {page && items.length === 0 && !isLoading && (
+      {shownError && <p className="a-error">{shownError}</p>}
+      {!page && list.isLoading && <Loading />}
+      {page && items.length === 0 && (
         <p className="a-empty">{status === "NEW" ? "새로 올라온 사진이 없어요." : "가린 사진이 없어요."}</p>
       )}
       <div className="grid">
@@ -137,7 +119,7 @@ export function PhotosView({ onCountsChanged }: { onCountsChanged: () => Promise
             <BlockedCard
               key={`${photo.kind}-${photo.id}`}
               photo={photo}
-              adminName={adminNames[photo.block.adminId] ?? "관리자"}
+              adminName={list.adminNames[photo.block.adminId] ?? "관리자"}
               onUnblock={() => void unblock(photo)}
             />
           ) : (
@@ -160,23 +142,14 @@ export function PhotosView({ onCountsChanged }: { onCountsChanged: () => Promise
           ),
         )}
       </div>
-      {page && items.length > 0 && total !== undefined && (
-        <div className="more">
-          {page.hasMore && (
-            <button
-              className="btn"
-              type="button"
-              disabled={isLoading}
-              onClick={() => void load(status, page.lastPosition)}
-            >
-              더 보기
-            </button>
-          )}
-          <span>
-            {NUMBER.format(total)}장 중 {NUMBER.format(items.length)}장을 봤어요 ·{" "}
-            {page ? NUMBER.format(page.pageSize) : ""}장씩 불러와요
-          </span>
-        </div>
+      {page && (
+        <MoreBar
+          page={page}
+          unit="장"
+          total={status === "NEW" ? page.newCount : page.blockedCount}
+          isLoading={list.isLoading}
+          onMore={() => void load(page.lastPosition)}
+        />
       )}
       {blocking && (
         <BlockSheet

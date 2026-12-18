@@ -1,34 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest } from "./api";
+import { apiRequest, errorText, fetchAdminNames } from "./api";
 import { NUMBER, dayLabel, dayTimeLabel, subjectParticle } from "./format";
+import { APPEAL_REPLY_MAX } from "./limits";
+import { Loading, MoreBar, SearchBox, statusParams, usePagedList, withoutRow, type ListPage } from "./listParts";
 import type { Summary } from "./menus";
 import { useReportRules, type ReportRules } from "./settings";
-import {
-  Avatar,
-  Loading,
-  MoreBar,
-  ReportMemo,
-  REASON_LABELS,
-  SearchBox,
-  errorText,
-  reporterCount,
-  usePagedList,
-  withoutRow,
-  type ListStatus,
-  type ReportItem,
-} from "./reportParts";
+import { Avatar, ReportMemo, REASON_LABELS, reporterCount, type ListStatus, type ReportItem } from "./reportParts";
 
 /**
  * "이의 신청" 메뉴입니다(관리자 시안 2026-12-16). 신고로 가려진 맛객이 보낸 신청을 먼저 온 것부터 봅니다. 해명된 신고만 골라
  * 지우면 남은 신고로 다시 세어 자동 가림 인원 아래면 가림이 저절로 풀리고, 받아들이지 않으면 신고를 그대로 둡니다(맛객은 다시 신청할 수
  * 있는 날 수가 지나야 다시 신청). 두 숫자는 "운영 설정"의 신고 기준입니다(useReportRules).
  * 어느 쪽이든 답변을 써야 처리되고, 답변은 앱 알림과 나 탭 안내로 갑니다. 서버는 맛다공 AdminTasterReportController입니다.
+ * 신고 수(reporters)는 신고한 사람 수라 맛객 신고 화면처럼 "명"으로 쓰고, 고른·지운 신고는 신고 건수라 "건"으로 씁니다.
  */
 type AppealStatus = "PENDING" | "REJECTED" | "ACCEPTED";
 
 type AppealRow = {
   appealId: string;
-  accountId: string;
   nickname: string;
   avatarUrl: string | null;
   hidden: boolean;
@@ -43,12 +32,10 @@ type AppealRow = {
 
 type AppealDetail = {
   appealId: string;
-  accountId: string;
   nickname: string;
   avatarUrl: string | null;
   message: string;
   requestedAt: string;
-  status: AppealStatus;
   ordinal: number;
   hiddenAt: string | null;
   lastDecision: { result: "KEEP" | "CLEAR"; adminId: string; handledAt: string } | null;
@@ -56,14 +43,18 @@ type AppealDetail = {
 };
 
 const API = "/api/v1/matdagong/appeals";
-/** 답변 최대 글자 수입니다. 맛다공 AppealDecisionRequest, DB taster_appeals.reply(VARCHAR(500))와 같습니다. */
-const REPLY_MAX = 500;
 
 export function AppealsView({ onCountsChanged }: { onCountsChanged: () => Promise<Summary | null> }) {
   const [status, setStatus] = useState<ListStatus>("OPEN");
   const [query, setQuery] = useState("");
-  const list = usePagedList<AppealRow, ListStatus>(API, status, "OPEN", query, (row) => row.adminId);
+  const list = usePagedList<AppealRow, ListPage<AppealRow, ListStatus>>(
+    API,
+    statusParams(status, "OPEN", query),
+    (row) => row.adminId,
+  );
+  const counts = list.lastPage?.counts;
   const { page, setPage, load } = list;
+  const { rules } = useReportRules();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -90,15 +81,16 @@ export function AppealsView({ onCountsChanged }: { onCountsChanged: () => Promis
     <>
       <h1>이의 신청</h1>
       <p className="sub">
-        신고로 가려진 맛객이 억울하다고 보낸 신청이에요. 해명된 신고만 골라 지우면 남은 신고로 다시 세어, 5건 아래면
-        가림이 저절로 풀려요. 처리할 때 쓴 답변은 알림으로 가요.
+        신고로 가려진 맛객이 억울하다고 보낸 신청이에요. 해명된 신고만 골라 지우면 남은 신고로 다시 세어,{" "}
+        {rules ? `신고한 사람이 ${NUMBER.format(rules.hide)}명 아래면` : "자동 가림 인원 아래면"} 가림이 저절로 풀려요.
+        처리할 때 쓴 답변은 알림으로 가요.
       </p>
       <div className="bar">
         <button className={`chip${status === "OPEN" ? " on" : ""}`} type="button" onClick={() => changeStatus("OPEN")}>
-          확인할 것 {list.counts ? NUMBER.format(list.counts.OPEN) : ""}
+          확인할 것 {counts ? NUMBER.format(counts.OPEN) : ""}
         </button>
         <button className={`chip${status === "DONE" ? " on" : ""}`} type="button" onClick={() => changeStatus("DONE")}>
-          처리 끝 {list.counts ? NUMBER.format(list.counts.DONE) : ""}
+          처리 끝 {counts ? NUMBER.format(counts.DONE) : ""}
         </button>
         <span className="sp"></span>
         {status === "OPEN" ? <span className="sort">먼저 온 신청부터 ↓</span> : <SearchBox onSearch={setQuery} />}
@@ -123,23 +115,13 @@ export function AppealsView({ onCountsChanged }: { onCountsChanged: () => Promis
                   <div className="rtext">
                     <div className="nm">{row.nickname}</div>
                     <div className="rs">
-                      {row.hidden ? "가려짐" : "가림 풀림"} · 신고 {NUMBER.format(row.reporters)}건 ·{" "}
+                      {row.hidden ? "가려짐" : "가림 풀림"} · 신고 {NUMBER.format(row.reporters)}명 ·{" "}
                       {dayLabel(row.requestedAt)} 신청
                     </div>
                   </div>
                   <AppealBadge row={row} />
                 </button>
               ))}
-              {page.hasMore && (
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={list.isLoading}
-                  onClick={() => void load(page.lastPosition)}
-                >
-                  더 보기
-                </button>
-              )}
             </div>
             {selected && (
               <AppealDetailPane key={selected.appealId} appealId={selected.appealId} onDecided={onDecided} />
@@ -149,11 +131,11 @@ export function AppealsView({ onCountsChanged }: { onCountsChanged: () => Promis
       ) : (
         <HandledTable rows={rows} adminNames={list.adminNames} isLoaded={page !== null} query={query} />
       )}
-      {status === "DONE" && page && (
+      {page && (
         <MoreBar
           page={page}
-          shown={rows.length}
-          total={page.counts.DONE}
+          unit="건"
+          total={page.counts[status]}
           isLoading={list.isLoading}
           onMore={() => void load(page.lastPosition)}
         />
@@ -181,9 +163,7 @@ function AppealDetailPane({ appealId, onDecided }: { appealId: string; onDecided
       const next = await apiRequest<AppealDetail>(`${API}/${appealId}`, {}, "이의 신청을 불러오지 못했어요.");
       setAppeal(next);
       if (next.lastDecision) {
-        const names = await apiRequest<Record<string, string>>(
-          `/api/v1/accounts/names?ids=${next.lastDecision.adminId}`,
-        );
+        const names = await fetchAdminNames([next.lastDecision.adminId]);
         setAdminName(names[next.lastDecision.adminId] ?? null);
       }
     } catch (failure) {
@@ -311,13 +291,13 @@ function ReplySheet({
             <b>
               {isAccept ? `신고 ${NUMBER.format(removeReportIds.length)}건을 지워요` : "이의 신청을 받아들이지 않아요"}
             </b>
-            {isAccept ? `남은 신고 ${NUMBER.format(remaining)}건` : `신고 ${NUMBER.format(remaining)}건 그대로`}
+            {isAccept ? `남은 신고 ${NUMBER.format(remaining)}명` : `신고 ${NUMBER.format(remaining)}명 그대로`}
             {isHidden && (stays ? " · 계속 가려져요" : " · 가림이 풀려요")}
             {!isAccept && ` · ${NUMBER.format(rules.retryDays)}일 뒤 다시 신청할 수 있어요`}
           </div>
           <textarea
             value={reply}
-            maxLength={REPLY_MAX}
+            maxLength={APPEAL_REPLY_MAX}
             placeholder={
               isAccept ? "어떤 신고를 왜 지웠는지 알려 주세요" : "왜 받아들이지 않는지 맛객이 알 수 있게 적어 주세요"
             }
@@ -373,7 +353,7 @@ function HandledTable({
           <Avatar url={row.avatarUrl} />
           <span className="c-nm">{row.nickname}</span>
           <span className="c-rs">
-            신고 {NUMBER.format(row.reporters)}건 · {row.hidden ? "가려짐" : "보임"} · {dayLabel(row.requestedAt)} 신청
+            신고 {NUMBER.format(row.reporters)}명 · {row.hidden ? "가려짐" : "보임"} · {dayLabel(row.requestedAt)} 신청
           </span>
           <span className="c-res">
             {row.status === "ACCEPTED" ? (
@@ -406,7 +386,7 @@ function ordinalLabel(ordinal: number): string {
   return `${ORDINALS[ordinal - 1] ?? NUMBER.format(ordinal)} 번째`;
 }
 
-/** 버튼 왼쪽의 흐린 안내입니다. 고른 신고를 지우면 몇 건이 남고 가림이 어떻게 되는지 미리 알려 줍니다. */
+/** 버튼 왼쪽의 흐린 안내입니다. 고른 신고를 지우면 신고한 사람이 몇 명 남고 가림이 어떻게 되는지 미리 알려 줍니다. */
 function outcomeText(
   outcome: { removed: number; remaining: number; willLift: boolean },
   isHidden: boolean,
@@ -415,8 +395,8 @@ function outcomeText(
   if (outcome.removed === 0) return "해명된 신고를 고르면 지운 뒤 남는 신고 수를 알려 드려요.";
   const removed = NUMBER.format(outcome.removed);
   const remaining = NUMBER.format(outcome.remaining);
-  if (!isHidden) return `고른 ${removed}건을 지우면 남은 신고는 ${remaining}건이에요.`;
+  if (!isHidden) return `고른 ${removed}건을 지우면 남은 신고는 ${remaining}명이에요.`;
   return outcome.willLift
-    ? `고른 ${removed}건을 지우면 남은 신고는 ${remaining}건이라 ${NUMBER.format(hideAt)}건 아래가 되어 가림이 저절로 풀려요.`
-    : `고른 ${removed}건을 지워도 남은 신고가 ${remaining}건이라 계속 가려져요.`;
+    ? `고른 ${removed}건을 지우면 남은 신고는 ${remaining}명이라 ${NUMBER.format(hideAt)}명 아래가 되어 가림이 저절로 풀려요.`
+    : `고른 ${removed}건을 지워도 남은 신고가 ${remaining}명이라 계속 가려져요.`;
 }

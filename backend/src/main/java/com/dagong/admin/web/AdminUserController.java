@@ -1,9 +1,8 @@
 package com.dagong.admin.web;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -19,7 +18,9 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClient;
 
 /**
- * "사용자 관리"에서 공통 로그인 서버(dagong-auth)에 묻는 계정 정보와, 두 서버에 차례로 맡기는 계정 막기·풀기입니다.
+ * 공통 로그인 서버(dagong-auth)에 묻는 계정 정보(처리한 관리자 이름, "사용자 관리"의 계정 정보·찾기·조치 이력·관리자 권한)와,
+ * 두 서버에 차례로 맡기는 계정 막기·풀기입니다. 계정 요청은 모두 같은 관리자 토큰을 붙여 인증 서버 /api/v1/admin/accounts로
+ * 그대로 넘깁니다.
  *
  * <p>막기는 공통 로그인 서버에서 로그인을 먼저 막고(실패하면 거기서 멈춤), 그다음 맛다공 서버에서 그 맛객을 다른 사람에게 가립니다.
  * 두 번째가 실패하면 화면이 오류를 보여 주고, 관리자가 다시 누르면 첫 번째는 이미 막힌 상태라 그대로 지나가고 두 번째만 다시
@@ -31,23 +32,24 @@ public class AdminUserController {
     private final RestClient matdagong;
 
     public AdminUserController(
-            @Value("${dagong.auth.issuer}") String authUrl,
-            @Value("${dagong.services.matdagong-url}") String matdagongUrl) {
-        this.authServer = RestClients.create(authUrl, Duration.ofSeconds(2), Duration.ofSeconds(5));
-        this.matdagong = RestClients.create(matdagongUrl, Duration.ofSeconds(2), Duration.ofSeconds(5));
+            @Qualifier(ServiceClients.AUTH_SERVER) RestClient authServer,
+            @Qualifier(ServiceClients.MATDAGONG_SERVER) RestClient matdagong) {
+        this.authServer = authServer;
+        this.matdagong = matdagong;
     }
 
-    /** 목록·상세의 로그인 방법·이메일(가림)·막힌 범위·관리자 여부입니다. */
+    /** 처리한 관리자의 이름입니다. 서비스 DB는 계정 UUID만 남기므로 "처리 끝" 목록·처리 내역이 이름을 여기서 묻습니다. */
+    @GetMapping("/api/v1/accounts/names")
+    public ResponseEntity<byte[]> names(
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization, @RequestParam List<UUID> ids) {
+        return relayIds("/api/v1/admin/accounts/names", authorization, ids);
+    }
+
+    /** 목록·상세의 로그인 방법·이메일(가림)·막힌 범위·막은 이유·마지막 로그인·관리자 여부입니다. */
     @GetMapping("/api/v1/accounts")
     public ResponseEntity<byte[]> accounts(
             @RequestHeader(HttpHeaders.AUTHORIZATION) String authorization, @RequestParam List<UUID> ids) {
-        String query = String.join(",", ids.stream().map(UUID::toString).toList());
-        return ServiceRelay.relay(authServer
-                .get()
-                .uri(uri -> uri.path("/api/v1/admin/accounts")
-                        .queryParam("ids", query)
-                        .build())
-                .header(HttpHeaders.AUTHORIZATION, authorization));
+        return relayIds("/api/v1/admin/accounts", authorization, ids);
     }
 
     /** 이메일로 찾기입니다. 찾은 계정 UUID로 맛다공 목록(ids)을 다시 거릅니다. */
@@ -122,6 +124,15 @@ public class AdminUserController {
         return ServiceRelay.relay(matdagong
                 .post()
                 .uri("/api/v1/admin/users/{id}/unblock", accountId)
+                .header(HttpHeaders.AUTHORIZATION, authorization));
+    }
+
+    /** 계정 UUID 여러 개를 ids=a,b,c 하나로 이어 인증 서버에 묻습니다(UUID라 인코딩할 글자가 없음). */
+    private ResponseEntity<byte[]> relayIds(String path, String authorization, List<UUID> ids) {
+        String query = String.join(",", ids.stream().map(UUID::toString).toList());
+        return ServiceRelay.relay(authServer
+                .get()
+                .uri(uri -> uri.path(path).queryParam("ids", query).build())
                 .header(HttpHeaders.AUTHORIZATION, authorization));
     }
 }

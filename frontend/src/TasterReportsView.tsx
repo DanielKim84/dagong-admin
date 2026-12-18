@@ -1,21 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest } from "./api";
+import { apiRequest, errorText } from "./api";
 import { NUMBER, dayTimeLabel, joinedLabel } from "./format";
+import { Loading, MoreBar, SearchBox, statusParams, usePagedList, withoutRow, type ListPage } from "./listParts";
 import type { Summary } from "./menus";
 import { useReportRules } from "./settings";
 import { BlockSheet, REASONS, useOriginalImage, type Photo } from "./photoParts";
 import {
   Avatar,
-  Loading,
-  MoreBar,
   ReportMemo,
   REASON_LABELS,
-  SearchBox,
-  errorText,
   reasonSummary,
   reporterCount,
-  usePagedList,
-  withoutRow,
   type ListStatus,
   type ReasonCount,
   type ReportItem,
@@ -34,7 +29,6 @@ type ReportedTaster = {
   reporters: number;
   reasons: ReasonCount[];
   hidden: boolean;
-  appealPending: boolean;
   requestedAt: string;
 };
 
@@ -73,9 +67,12 @@ const API = "/api/v1/matdagong/taster-reports";
 export function TasterReportsView({ onCountsChanged }: { onCountsChanged: () => Promise<Summary | null> }) {
   const [status, setStatus] = useState<ListStatus>("OPEN");
   const [query, setQuery] = useState("");
-  const list = usePagedList<ReportedTaster | DecisionRow, ListStatus>(API, status, "OPEN", query, (row) =>
-    "adminId" in row ? row.adminId : null,
+  const list = usePagedList<ReportedTaster | DecisionRow, ListPage<ReportedTaster | DecisionRow, ListStatus>>(
+    API,
+    statusParams(status, "OPEN", query),
+    (row) => ("adminId" in row ? row.adminId : null),
   );
+  const counts = list.lastPage?.counts;
   const { page, setPage, load } = list;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const { rules } = useReportRules();
@@ -113,10 +110,10 @@ export function TasterReportsView({ onCountsChanged }: { onCountsChanged: () => 
       </p>
       <div className="bar">
         <button className={`chip${status === "OPEN" ? " on" : ""}`} type="button" onClick={() => changeStatus("OPEN")}>
-          확인할 것 {list.counts ? NUMBER.format(list.counts.OPEN) : ""}
+          확인할 것 {counts ? NUMBER.format(counts.OPEN) : ""}
         </button>
         <button className={`chip${status === "DONE" ? " on" : ""}`} type="button" onClick={() => changeStatus("DONE")}>
-          처리 끝 {list.counts ? NUMBER.format(list.counts.DONE) : ""}
+          처리 끝 {counts ? NUMBER.format(counts.DONE) : ""}
         </button>
         <span className="sp"></span>
         {status === "OPEN" ? <span className="sort">먼저 온 신고부터 ↓</span> : <SearchBox onSearch={setQuery} />}
@@ -141,22 +138,12 @@ export function TasterReportsView({ onCountsChanged }: { onCountsChanged: () => 
                   <div className="rtext">
                     <div className="nm">{row.nickname}</div>
                     <div className="rs">
-                      신고 {NUMBER.format(row.reporters)}명 · {reasonSummary(row.reasons)}
+                      신고 {NUMBER.format(row.reporters)}명 · {reasonSummary(row.reasons, REASON_LABELS)}
                     </div>
                   </div>
                   <span className={`st ${row.hidden ? "hid" : "req"}`}>{row.hidden ? "자동 가림" : "확인 요청"}</span>
                 </button>
               ))}
-              {page.hasMore && (
-                <button
-                  className="btn"
-                  type="button"
-                  disabled={list.isLoading}
-                  onClick={() => void load(page.lastPosition)}
-                >
-                  더 보기
-                </button>
-              )}
             </div>
             {selected && <ReportDetail key={selected.accountId} accountId={selected.accountId} onDecided={onDecided} />}
           </div>
@@ -169,11 +156,11 @@ export function TasterReportsView({ onCountsChanged }: { onCountsChanged: () => 
           query={query}
         />
       )}
-      {status === "DONE" && page && (
+      {page && (
         <MoreBar
           page={page}
-          shown={page.items.length}
-          total={page.counts.DONE}
+          unit={status === "OPEN" ? "명" : "건"}
+          total={page.counts[status]}
           isLoading={list.isLoading}
           onMore={() => void load(page.lastPosition)}
         />
@@ -353,7 +340,7 @@ function DoneTable({
           <Avatar url={row.avatarUrl} />
           <span className="c-nm">{row.nickname}</span>
           <span className="c-rs">
-            신고 {NUMBER.format(row.reporters)}명 · {reasonSummary(row.reasons)}
+            신고 {NUMBER.format(row.reporters)}명 · {reasonSummary(row.reasons, REASON_LABELS)}
           </span>
           <span className="c-res">
             {/* 처리할 때 가려져 있었는지는 남기지 않아, 시안의 "계속 가림·가림 풀기" 대신 처리한 내용을 씁니다. */}
@@ -379,5 +366,3 @@ function noticeText(reporters: number, isHidden: boolean, pending: ReportItem[],
   }
   return `신고 ${NUMBER.format(reporters)}명이 쌓여 올라왔어요. ${NUMBER.format(hideAt)}명이 되면 앱에서 자동으로 가려져요.`;
 }
-
-/** "가입 12일"입니다. 가입한 날은 "오늘 가입"입니다. */

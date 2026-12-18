@@ -2,7 +2,7 @@ package com.dagong.admin.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
-import java.time.Duration;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -26,9 +26,10 @@ public class ServiceProxyController {
     private final RestClient matdagong;
     private final String matdagongUrl;
 
-    public ServiceProxyController(@Value("${dagong.services.matdagong-url}") String matdagongUrl) {
-        // 사진 목록처럼 큰 응답도 있어 응답 대기는 넉넉히 둡니다.
-        this.matdagong = RestClients.create(matdagongUrl, Duration.ofSeconds(2), Duration.ofSeconds(20));
+    public ServiceProxyController(
+            @Qualifier(ServiceClients.MATDAGONG_SERVER) RestClient matdagong,
+            @Value("${dagong.services.matdagong-url}") String matdagongUrl) {
+        this.matdagong = matdagong;
         this.matdagongUrl = matdagongUrl;
     }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest, isForbidden } from "./api";
+import { apiRequest, errorText, isForbidden } from "./api";
 import { logout } from "./auth";
 import { NUMBER } from "./format";
 import { GROUP_LABELS, MENUS, menuFromHash, type Menu, type MenuKey, type Summary } from "./menus";
@@ -38,7 +38,7 @@ export function App() {
         setSummary(counts);
       })
       .catch((error: unknown) => {
-        setFailure(isForbidden(error) ? "forbidden" : error instanceof Error ? error.message : "화면을 열지 못했어요.");
+        setFailure(isForbidden(error) ? "forbidden" : errorText(error, "화면을 열지 못했어요."));
       });
   }, []);
 

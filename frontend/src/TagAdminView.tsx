@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiRequest } from "./api";
+import { apiRequest, errorText } from "./api";
+import { ConfirmSheet } from "./ConfirmSheet";
 import { NUMBER } from "./format";
-import { Loading, errorText } from "./reportParts";
+import { TAG_LIMIT_MAX, TAG_LIMIT_MIN, TAG_NAME_MAX } from "./limits";
+import { Loading } from "./listParts";
 import { ChoiceSelect, GroupSelect, TAG_GROUPS, groupLabel, type TagGroup } from "./tagParts";
 
 /**
@@ -29,11 +31,6 @@ type GroupLimit = { tagGroup: TagGroup; profileMax: number; recordMax: number };
 type Dictionary = { groups: GroupLimit[]; tags: DictionaryTag[] };
 
 const API = "/api/v1/matdagong/taste-tags";
-/** 고를 수 있는 수의 범위입니다. 맛다공 TagGroupLimits·DB CHECK와 같습니다. */
-const LIMIT_MIN = 1;
-const LIMIT_MAX = 30;
-/** 태그 이름 한도입니다. 맛다공 TasteTagDictionary·앱 태그 제안과 같습니다. */
-const NAME_MAX = 30;
 /** 매장 이용 태그가 앱 어디에 보이는지입니다. 기록하기에는 늘 보입니다(맛다공 TasteTagModels.VisitRole, 앱 models/tasteTags.ts). */
 const VISIT_ROLES: readonly { value: VisitRole; label: string; mark: string }[] = [
   { value: "SEEK", label: "찾을 때", mark: "발견 필터" },
@@ -49,6 +46,7 @@ export function TagAdminView() {
   const [isAdding, setIsAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<DictionaryTag | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -144,9 +142,9 @@ export function TagAdminView() {
       {!tags ? (
         !error && <Loading />
       ) : (
-        <div className="tbl" style={{ overflow: "visible" }}>
+        <div className="tbl open">
           <div className="tr th">
-            <span style={{ width: 20 }}></span>
+            <span className="hd"></span>
             <span className="c-tg">태그</span>
             <span className="c-use">맛객 프로필</span>
             <span className="c-use">기록</span>
@@ -199,12 +197,23 @@ export function TagAdminView() {
                   "하나만 고르기 짝을 바꾸지 못했어요.",
                 )
               }
-              onDelete={() =>
-                run(() => apiRequest(`${API}/${tag.tagId}`, { method: "DELETE" }), "태그를 지우지 못했어요.")
-              }
+              onDelete={() => setDeleting(tag)}
             />
           ))}
         </div>
+      )}
+      {deleting && (
+        <ConfirmSheet
+          title={`'${deleting.name}' 태그를 지울까요?`}
+          text="아무도 쓰지 않은 태그라 맛객 프로필·기록은 그대로예요. 지우면 되돌릴 수 없어요."
+          action="지우기"
+          request={() => apiRequest(`${API}/${deleting.tagId}`, { method: "DELETE" }, "태그를 지우지 못했어요.")}
+          onClose={() => setDeleting(null)}
+          onDone={() => {
+            setDeleting(null);
+            void load();
+          }}
+        />
       )}
     </>
   );
@@ -235,7 +244,7 @@ function AddRow({
         <input
           className="in2 on"
           value={name}
-          maxLength={NAME_MAX}
+          maxLength={TAG_NAME_MAX}
           placeholder="새 태그 이름"
           autoFocus
           onChange={(event) => setName(event.target.value)}
@@ -277,7 +286,7 @@ function AddRow({
 
 /**
  * 태그 한 줄입니다. 이름 바꾸기는 그 자리에서 입력 칸으로 바뀌고, 분류를 고르면 "옮기기"로 확인한 뒤 옮깁니다(시안 "비건 가능"
- * 줄). 아무도 안 쓴 태그는 "숨기기" 대신 "지우기"가 보입니다. 매장 이용 태그는 분류 칸 대신 쓰는 곳·하나만 고르기 짝 칸이 있고,
+ * 줄). 아무도 안 쓴 태그는 "숨기기" 대신 "지우기"가 보이고, 되돌릴 수 없어 확인 창을 거칩니다. 매장 이용 태그는 분류 칸 대신 쓰는 곳·하나만 고르기 짝 칸이 있고,
  * 고르면 바로 저장합니다. 짝 칸에는 같은 묶음의 다른 태그(셋 이상이면 첫째와 "외 N")가 보입니다.
  */
 function TagRow({
@@ -300,7 +309,7 @@ function TagRow({
   onDrop: () => void;
   onChange: (body: TagChange, fallback: string) => Promise<boolean>;
   onPartner: (partnerTagId: number | null) => Promise<boolean>;
-  onDelete: () => Promise<boolean>;
+  onDelete: () => void;
 }) {
   const [name, setName] = useState<string | null>(null);
   const [moveTo, setMoveTo] = useState<TagGroup | null>(null);
@@ -335,7 +344,7 @@ function TagRow({
           <input
             className="in2 on"
             value={name}
-            maxLength={NAME_MAX}
+            maxLength={TAG_NAME_MAX}
             autoFocus
             onChange={(event) => setName(event.target.value)}
             onKeyDown={(event) => event.key === "Enter" && void save({ name: name.trim() }, "이름을 바꾸지 못했어요.")}
@@ -441,7 +450,7 @@ function TagRow({
               이름 바꾸기
             </button>
             {isUnused ? (
-              <button className="lnk red" type="button" disabled={isSaving} onClick={() => void onDelete()}>
+              <button className="lnk red" type="button" disabled={isSaving} onClick={onDelete}>
                 지우기
               </button>
             ) : (
@@ -479,7 +488,7 @@ function LimitBar({
   const [isSaving, setIsSaving] = useState(false);
   const isValid = [profile, record].every((value) => {
     const number = Number(value);
-    return Number.isInteger(number) && number >= LIMIT_MIN && number <= LIMIT_MAX;
+    return Number.isInteger(number) && number >= TAG_LIMIT_MIN && number <= TAG_LIMIT_MAX;
   });
   const isChanged = Number(profile) !== limit.profileMax || Number(record) !== limit.recordMax;
 
@@ -497,8 +506,8 @@ function LimitBar({
         <input
           className="in2"
           type="number"
-          min={LIMIT_MIN}
-          max={LIMIT_MAX}
+          min={TAG_LIMIT_MIN}
+          max={TAG_LIMIT_MAX}
           value={profile}
           onChange={(event) => setProfile(event.target.value)}
         />
@@ -509,8 +518,8 @@ function LimitBar({
         <input
           className="in2"
           type="number"
-          min={LIMIT_MIN}
-          max={LIMIT_MAX}
+          min={TAG_LIMIT_MIN}
+          max={TAG_LIMIT_MAX}
           value={record}
           onChange={(event) => setRecord(event.target.value)}
         />
@@ -519,7 +528,7 @@ function LimitBar({
       <span className="gray">
         {isValid
           ? "낮추면 이미 더 고른 맛객은 다음에 고칠 때 줄여요."
-          : `${LIMIT_MIN}부터 ${LIMIT_MAX}까지 정할 수 있어요.`}
+          : `${TAG_LIMIT_MIN}부터 ${TAG_LIMIT_MAX}까지 정할 수 있어요.`}
       </span>
       <button className="btn" type="button" disabled={!isChanged || !isValid || isSaving} onClick={() => void save()}>
         {isSaving ? "저장하는 중…" : "저장"}
